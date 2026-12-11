@@ -10,6 +10,15 @@ import {
   sanitizeExportFilename,
 } from './transcriptExport';
 import { float32ToPcm16Base64, base64Pcm16ToFloat32 } from './audioPcm';
+import { suggestCurrencyForLanguage } from '../data/currencyRates';
+import {
+  calculateDiningBreakdown,
+  calculateSmartRoundUp,
+  evaluateAmountExpression,
+  formatCurrencyAmount,
+  getCheatSheetSteps,
+  getSmartTipGuidance,
+} from './currencyMath';
 import type { ConversationSession } from '../types';
 
 test('languages catalog supports 70+ languages with live support metadata', () => {
@@ -77,6 +86,7 @@ test('transcript exporters produce valid plain text, markdown, SRT, and JSON', (
   assert.equal(sanitizeExportFilename('Tokyo Ramen Shop!', 'srt'), 'tokyo-ramen-shop.srt');
 });
 
+
 test('PCM16 audio round-trip preserves signal polarity and range', () => {
   const input = new Float32Array([0, 0.5, -0.5, 1.0, -1.0]);
   const b64 = float32ToPcm16Base64(input);
@@ -88,3 +98,65 @@ test('PCM16 audio round-trip preserves signal polarity and range', () => {
   assert.ok(output[3] > 0.99);
   assert.ok(output[4] <= -0.99);
 });
+
+test('offline currency arithmetic parser and dining breakdown compute accurately', () => {
+  assert.equal(evaluateAmountExpression('1250 + 600 * 2'), 2450);
+  assert.equal(evaluateAmountExpression('100 / 4 - 5'), 20);
+  assert.equal(evaluateAmountExpression('10 / 0'), 0);
+
+  const breakdown = calculateDiningBreakdown({
+    amount: 100,
+    fromCode: 'USD',
+    toCode: 'JPY',
+    tipPercent: 15,
+    splitCount: 2,
+    customPairRates: { 'USD->JPY': 150 },
+  });
+
+  assert.equal(breakdown.tipSource, 15);
+  assert.equal(breakdown.totalSource, 115);
+  assert.equal(breakdown.totalConverted, 17250);
+  assert.equal(breakdown.perPersonConverted, 8625);
+  assert.equal(formatCurrencyAmount(17250, 'JPY'), '¥17,250');
+  assert.equal(suggestCurrencyForLanguage('ja'), 'JPY');
+  assert.deepEqual(getCheatSheetSteps('JPY'), [100, 500, 1000, 2500, 5000, 10000]);
+});
+
+test('smart dining tip guidance handles local customs, service included, and cash round-up', () => {
+  const jp = getSmartTipGuidance('JPY');
+  assert.equal(jp.recommendedTipPercent, 0);
+  assert.equal(jp.cashRoundStep, 100);
+  assert.ok(jp.summary.includes('Japan'));
+
+  const uk = getSmartTipGuidance('GBP');
+  assert.equal(uk.recommendedTipPercent, 12.5);
+
+  assert.equal(calculateSmartRoundUp(1240, 100), 1300);
+
+  const eurRounded = calculateDiningBreakdown({
+    amount: 43,
+    fromCode: 'EUR',
+    toCode: 'USD',
+    tipPercent: 10,
+    splitCount: 2,
+    roundUpTotal: true,
+    customPairRates: { 'EUR->USD': 1.1 },
+  });
+  // 43 + 4.30 = 47.30 -> rounded up to nearest €1 = €48.00
+  assert.equal(eurRounded.totalSource, 48);
+  assert.equal(Number(eurRounded.roundUpDeltaSource.toFixed(2)), 0.7);
+  assert.equal(eurRounded.perPersonSource, 24);
+
+  const serviceIncluded = calculateDiningBreakdown({
+    amount: 100,
+    fromCode: 'GBP',
+    toCode: 'USD',
+    tipPercent: 15,
+    splitCount: 4,
+    serviceIncluded: true,
+  });
+  assert.equal(serviceIncluded.effectiveTipPercent, 0);
+  assert.equal(serviceIncluded.tipSource, 0);
+  assert.equal(serviceIncluded.perPersonSource, 25);
+});
+

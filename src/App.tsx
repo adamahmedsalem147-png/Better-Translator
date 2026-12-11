@@ -1,17 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Calculator,
   Camera,
   FileText,
   Languages,
   Mic,
   WifiOff,
 } from 'lucide-react';
+import { CurrencyCalculatorModal } from './components/CurrencyCalculatorModal';
 import { LiveInterpreterView } from './components/LiveInterpreterView';
 import { OfflineAppModal } from './components/OfflineAppModal';
 import { PhotoTranslatorView } from './components/PhotoTranslatorView';
 import { TextTranslatorView } from './components/TextTranslatorView';
 import { TranscriptsView } from './components/TranscriptsView';
 import { VoiceCloneModal } from './components/VoiceCloneModal';
+import { suggestCurrencyForLanguage } from './data/currencyRates';
 import { DEFAULT_VOICE_PROFILES, INITIAL_SESSIONS } from './data/seedSession';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import type {
@@ -63,6 +66,17 @@ export default function App() {
 
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+  const [currencyModalOpen, setCurrencyModalOpen] = useState(false);
+
+  const [homeCurrency, setHomeCurrency] = useState<string>(() =>
+    readStorage('parlance_home_currency_v1', 'USD')
+  );
+  const [foreignCurrency, setForeignCurrency] = useState<string>(() =>
+    readStorage('parlance_foreign_currency_v1', 'JPY')
+  );
+  const [customRates, setCustomRates] = useState<Record<string, number>>(() =>
+    readStorage('parlance_custom_rates_v1', {})
+  );
 
   const isOffline = !browserOnline || simulatedOffline;
 
@@ -85,6 +99,18 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('parlance_simulated_offline_v1', JSON.stringify(simulatedOffline));
   }, [simulatedOffline]);
+
+  useEffect(() => {
+    localStorage.setItem('parlance_home_currency_v1', JSON.stringify(homeCurrency));
+  }, [homeCurrency]);
+
+  useEffect(() => {
+    localStorage.setItem('parlance_foreign_currency_v1', JSON.stringify(foreignCurrency));
+  }, [foreignCurrency]);
+
+  useEffect(() => {
+    localStorage.setItem('parlance_custom_rates_v1', JSON.stringify(customRates));
+  }, [customRates]);
 
   const activeVoiceProfile =
     voiceProfiles.find((p) => p.id === activeVoiceId) ?? voiceProfiles[0];
@@ -234,8 +260,18 @@ export default function App() {
                 'Search, replay, and export your bilingual trip conversations as TXT, Markdown, SRT, or JSON.'}
             </p>
           </div>
-          <div className="text-xs text-slate-500">
-            Session: <span className="font-medium text-slate-800">{activeSession?.title}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-slate-500">
+              Session: <span className="font-medium text-slate-800">{activeSession?.title}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setCurrencyModalOpen(true)}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-blue-400 text-xs font-semibold text-slate-800 flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Calculator className="w-3.5 h-3.5 text-blue-600" />
+              Currency ({foreignCurrency} ↔ {homeCurrency})
+            </button>
           </div>
         </div>
 
@@ -244,7 +280,10 @@ export default function App() {
             languageA={languageA}
             languageB={languageB}
             onChangeLanguageA={setLanguageA}
-            onChangeLanguageB={setLanguageB}
+            onChangeLanguageB={(code) => {
+              setLanguageB(code);
+              setForeignCurrency(suggestCurrencyForLanguage(code));
+            }}
             onSwapLanguages={() => {
               setLanguageA(languageB);
               setLanguageB(languageA);
@@ -346,6 +385,29 @@ export default function App() {
         browserOnline={browserOnline}
         downloadedPacks={downloadedPacks}
         onTogglePack={handleTogglePack}
+      />
+
+      <CurrencyCalculatorModal
+        open={currencyModalOpen}
+        onClose={() => setCurrencyModalOpen(false)}
+        defaultForeignCurrency={foreignCurrency}
+        homeCurrency={homeCurrency}
+        onChangeHomeCurrency={setHomeCurrency}
+        onChangeForeignCurrency={setForeignCurrency}
+        customRates={customRates}
+        onUpdateCustomRate={(fromCode, toCode, rate) => {
+          const key = `${fromCode}->${toCode}`;
+          const reverseKey = `${toCode}->${fromCode}`;
+          setCustomRates((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            delete next[reverseKey];
+            if (rate && rate > 0) {
+              next[key] = rate;
+            }
+            return next;
+          });
+        }}
       />
     </div>
   );
