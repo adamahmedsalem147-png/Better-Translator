@@ -1,0 +1,6 @@
+{
+  "name": "Parlance",
+  "description": "Live travel interpreter for real-time speech-to-speech translation with captions, instant text and camera translation, voice cloning, offline phrase packs, and exportable transcripts.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
